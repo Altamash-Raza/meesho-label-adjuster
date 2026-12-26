@@ -511,7 +511,8 @@
   // ---------- settings (remembered between visits) ----------
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { saved = {}; }
-  if (saved.fileName === "meesho-labels") saved.fileName = "";   // old default name, now automatic
+  // Old saved defaults (e.g. "meesho-labels" or "M23-11") are not custom names: use the automatic name
+  if (/^(meesho-labels|M\d{1,2}-\d{1,2})$/.test(saved.fileName || "")) saved.fileName = "";
   const settings = Object.assign({}, DEFAULTS, saved);
 
   function clampInt(v, min, max, fallback) {
