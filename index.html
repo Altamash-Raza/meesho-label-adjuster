@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
@@ -202,6 +202,9 @@
   .btn.primary:hover:not(:disabled) { background: var(--brand-hover); border-color: var(--brand-hover); }
   .btn.small { padding: 7px 14px; font-size: 13px; }
   .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn[hidden] { display: none; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .dock .wrap .actions { flex-shrink: 0; }
   .btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   .btn.danger:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
@@ -393,10 +396,16 @@
             <p class="sub">Create the PDF, check the preview, then download it.</p>
           </div>
         </div>
-        <button id="makeBtn" class="btn primary" disabled>
-          <svg class="i" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>
-          Create PDF
-        </button>
+        <div class="actions">
+          <button id="makeBtn" class="btn primary" disabled>
+            <svg class="i" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>
+            Create PDF
+          </button>
+          <a id="dlBtn" class="btn small" href="#" hidden>
+            <svg class="i" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>
+            Download PDF
+          </a>
+        </div>
       </div>
       <div class="foot">
         <div id="status">Add your labels to start.</div>
@@ -416,7 +425,10 @@
 <div class="dock">
   <div class="wrap">
     <span id="dockInfo">No labels yet</span>
-    <button id="dockBtn" class="btn primary" disabled>Create PDF</button>
+    <div class="actions">
+      <button id="dockBtn" class="btn primary" disabled>Create PDF</button>
+      <a id="dockDlBtn" class="btn small" href="#" hidden>Download PDF</a>
+    </div>
   </div>
 </div>
 
@@ -454,6 +466,13 @@
   const stLabels = $("stLabels"), stSheets = $("stSheets"), stLeft = $("stLeft"), stBlank = $("stBlank");
   const makeBtn = $("makeBtn"), statusEl = $("status"), bar = $("bar"), barFill = $("barFill");
   const previewWrap = $("previewWrap");
+  const dlBtn = $("dlBtn"), dockDlBtn = $("dockDlBtn");
+  function showDownload(url, name) {
+    [dlBtn, dockDlBtn].forEach((b) => { b.href = url; b.download = name; b.hidden = false; });
+  }
+  function hideDownload() {
+    [dlBtn, dockDlBtn].forEach((b) => { b.hidden = true; b.removeAttribute("href"); });
+  }
   const directionEl = $("direction"), layoutEl = $("layout"), startEl = $("start");
   const perPageEl = $("perPage"), fileNameEl = $("fileName");
   const marginEl = $("margin"), gapEl = $("gap"), padEl = $("pad"), trimEl = $("trim"), trimVal = $("trimVal"), guidesEl = $("guides");
@@ -966,6 +985,7 @@
   function clearAll() {
     pages = [];
     previewWrap.innerHTML = "";
+    hideDownload();
     if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
     renderAll();
     setStatus("All labels cleared. Add new files to start again.");
@@ -1000,6 +1020,7 @@
     setBar(0.2);
     setStatus("Creating your PDF…");
     previewWrap.innerHTML = "";
+    hideDownload();
     try {
       await tick();
       const layout = chooseLayout(items);
@@ -1013,16 +1034,12 @@
       iframe.src = previewUrl;
       const row = document.createElement("div");
       row.className = "row";
-      const again = document.createElement("a");
-      again.className = "btn primary small";
-      again.href = previewUrl;
-      again.download = outputName();
-      again.textContent = "Download PDF";
+      showDownload(previewUrl, outputName());
       const print = document.createElement("button");
       print.className = "btn small";
       print.textContent = "Print";
       print.onclick = () => { try { iframe.contentWindow.print(); } catch (e) { window.open(previewUrl); } };
-      row.append(again, print);
+      row.append(print);
       previewWrap.append(iframe, row);
 
       setBar(1);
@@ -1056,4 +1073,3 @@
 </script>
 </body>
 </html>
-
