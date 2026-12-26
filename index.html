@@ -205,9 +205,12 @@
   .btn[hidden] { display: none; }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .dock .wrap .actions { flex-shrink: 0; }
+  .rename { display: block; margin: 0 0 16px; }
+  .name-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; max-width: 420px; }
+  .name-row input { flex: 1; min-width: 0; }
+  .name-row .ext { color: var(--muted); font-weight: 600; }
   .btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   .btn.danger:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
-  .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 
   /* status and preview */
   .foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -373,10 +376,6 @@
           <input type="range" id="trim" min="1" max="10" step="1">
           <span class="help">Higher removes more light grey. Lower it if text is being cut off.</span>
         </label>
-        <label class="field">File name
-          <input type="text" id="fileName" maxlength="60">
-          <span class="help">The name of the downloaded PDF.</span>
-        </label>
         <label class="check"><input type="checkbox" id="guides"> Show cut guide lines</label>
       </div>
       <aside class="preview-box">
@@ -407,6 +406,13 @@
           </a>
         </div>
       </div>
+      <label class="field rename">File name for the download
+        <span class="name-row">
+          <input type="text" id="fileName" maxlength="60" spellcheck="false">
+          <span class="ext">.pdf</span>
+        </span>
+        <span class="help">Starts with M, then yesterday's date as day-month (for 27 December: M26-12). You can type your own name.</span>
+      </label>
       <div class="foot">
         <div id="status">Add your labels to start.</div>
       </div>
@@ -451,13 +457,23 @@
   const THEME_KEY = "labelSheetMaker.theme";
   const DEFAULTS = {
     orientation: "portrait", direction: "auto", layout: "auto", start: 1, perPage: 6,
-    margin: 8, gap: 4, pad: 6, trim: 5, guides: true, fileName: "meesho-labels"
+    margin: 8, gap: 4, pad: 6, trim: 5, guides: true, fileName: ""
   };
   let PER_PAGE = 6;   // labels per A4 page: 6 or 4
 
+  // Default name: "M" + yesterday's day + "-" + month (1-12). Today 27 Dec -> M26-12
+  function autoBaseName() {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return "M" + d.getDate() + "-" + (d.getMonth() + 1);
+  }
+
   function outputName() {
-    const n = (settings.fileName || "labels").replace(/[\\/:*?"<>|]+/g, "-").trim() || "labels";
-    return n + ".pdf";
+    const base = (settings.fileName || autoBaseName())
+      .replace(/\.pdf$/i, "")
+      .replace(/[\\/:*?"<>|]+/g, "-")
+      .trim() || autoBaseName();
+    return base + ".pdf";
   }
 
   const $ = (id) => document.getElementById(id);
@@ -495,6 +511,7 @@
   // ---------- settings (remembered between visits) ----------
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { saved = {}; }
+  if (saved.fileName === "meesho-labels") saved.fileName = "";   // old default name, now automatic
   const settings = Object.assign({}, DEFAULTS, saved);
 
   function clampInt(v, min, max, fallback) {
@@ -512,7 +529,7 @@
     layoutEl.disabled = settings.perPage === 4;      // 4 labels always use 2 x 2
     startEl.value = String(settings.start);
     startEl.querySelectorAll("option").forEach((o) => { o.disabled = parseInt(o.value, 10) > PER_PAGE; });
-    fileNameEl.value = settings.fileName;
+    fileNameEl.value = settings.fileName || autoBaseName();
     marginEl.value = settings.margin;
     gapEl.value = settings.gap;
     padEl.value = settings.pad;
@@ -529,7 +546,9 @@
     settings.layout = layoutEl.value;
     settings.perPage = parseInt(perPageEl.value, 10) === 4 ? 4 : 6;
     PER_PAGE = settings.perPage;
-    settings.fileName = fileNameEl.value.trim() || DEFAULTS.fileName;
+    // Empty or the default name means "use the automatic name", so it follows the date
+    const typed = fileNameEl.value.trim().slice(0, 60);
+    settings.fileName = !typed || typed === autoBaseName() ? "" : typed;
     settings.start = clampInt(startEl.value, 1, PER_PAGE, 1);
     settings.margin = clampInt(marginEl.value, 0, 15, 8);
     settings.gap = clampInt(gapEl.value, 0, 10, 4);
