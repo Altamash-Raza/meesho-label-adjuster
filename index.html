@@ -209,6 +209,9 @@
   .name-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; max-width: 420px; }
   .name-row input { flex: 1; min-width: 0; }
   .name-row .ext { color: var(--muted); font-weight: 600; }
+  .sort-row { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+  .sort-row .field { min-width: 240px; }
+  .thumb .meta { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
   .btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   .btn.danger:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
 
@@ -300,6 +303,19 @@
             Clear all labels
           </button>
         </div>
+      </div>
+      <div class="sort-row">
+        <label class="field">Sort labels by
+          <select id="sortBy">
+            <option value="original">Upload order</option>
+            <option value="courier">Courier (A–Z)</option>
+            <option value="product">Product / SKU (A–Z)</option>
+            <option value="date-old">Date (oldest first)</option>
+            <option value="date-new">Date (newest first)</option>
+            <option value="file">File name (A–Z)</option>
+          </select>
+        </label>
+        <span class="help">Reads the printed text in PDF labels. Picture files (PNG, JPG) have no text, so they go to the end.</span>
       </div>
       <div class="stats">
         <div class="stat hi"><b id="stLabels">0</b><span>Labels to print</span></div>
@@ -457,7 +473,7 @@
   const THEME_KEY = "labelSheetMaker.theme";
   const DEFAULTS = {
     orientation: "portrait", direction: "auto", layout: "auto", start: 1, perPage: 6,
-    margin: 8, gap: 4, pad: 6, trim: 5, guides: true, fileName: ""
+    margin: 8, gap: 4, pad: 6, trim: 5, guides: true, fileName: "", sortBy: "original"
   };
   let PER_PAGE = 6;   // labels per A4 page: 6 or 4
 
@@ -490,7 +506,7 @@
     [dlBtn, dockDlBtn].forEach((b) => { b.hidden = true; b.removeAttribute("href"); });
   }
   const directionEl = $("direction"), layoutEl = $("layout"), startEl = $("start");
-  const perPageEl = $("perPage"), fileNameEl = $("fileName");
+  const perPageEl = $("perPage"), fileNameEl = $("fileName"), sortByEl = $("sortBy");
   const marginEl = $("margin"), gapEl = $("gap"), padEl = $("pad"), trimEl = $("trim"), trimVal = $("trimVal"), guidesEl = $("guides");
   const themeBtn = $("themeBtn");
   const dockBtn = $("dockBtn"), dockInfo = $("dockInfo");
@@ -531,6 +547,7 @@
     startEl.value = String(settings.start);
     startEl.querySelectorAll("option").forEach((o) => { o.disabled = parseInt(o.value, 10) > PER_PAGE; });
     fileNameEl.value = settings.fileName || autoBaseName();
+    sortByEl.value = settings.sortBy;
     marginEl.value = settings.margin;
     gapEl.value = settings.gap;
     padEl.value = settings.pad;
@@ -550,6 +567,7 @@
     // Empty or the default name means "use the automatic name", so it follows the date
     const typed = fileNameEl.value.trim().slice(0, 60);
     settings.fileName = !typed || typed === autoBaseName() ? "" : typed;
+    settings.sortBy = sortByEl.value;
     settings.start = clampInt(startEl.value, 1, PER_PAGE, 1);
     settings.margin = clampInt(marginEl.value, 0, 15, 8);
     settings.gap = clampInt(gapEl.value, 0, 10, 4);
@@ -604,6 +622,7 @@
       ctx.fillStyle = "#fff";
       ctx.fillRect(0, 0, c.width, c.height);
       ctx.drawImage(img, 0, 0);
+      c.labelText = "";   // pictures have no text to read
       return [c];
     }
     const data = new Uint8Array(await file.arrayBuffer());
@@ -619,9 +638,55 @@
       ctx.fillStyle = "#fff";
       ctx.fillRect(0, 0, c.width, c.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      // Keep the printed text too, so labels can be sorted by courier, product and date
+      const content = await page.getTextContent();
+      c.labelText = content.items.map((it) => (it.str || "") + (it.hasEOL ? "\n" : " ")).join("");
       out.push(c);
     }
     return out;
+  }
+
+  // ---------- reading courier, product (SKU) and date from label text ----------
+  const COURIERS = [
+    ["Delhivery", /delhivery/i], ["Shadowfax", /shadowfax/i], ["Xpressbees", /xpress\s?bees/i],
+    ["Ecom Express", /ecom\s?express/i], ["Valmo", /valmo/i], ["DTDC", /dtdc/i],
+    ["Blue Dart", /blue\s?dart/i], ["India Post", /india\s?post|speed\s?post/i],
+    ["Ekart", /ekart/i], ["Shiprocket", /shiprocket/i], ["Amazon", /amazon/i],
+    ["Flipkart", /flipkart/i], ["Meesho", /meesho/i]   // Meesho last: it appears on every label
+  ];
+
+  function extractInfo(text) {
+    const t = text || "";
+    const found = COURIERS.find(([, re]) => re.test(t));
+    const courier = found ? found[0] : "";
+
+    let sku = "";
+    const m = t.match(/SKU\s*[:\-]?\s*([^\n]{1,80})/i);
+    if (m) sku = m[1].split(/\s{2,}|\s(?=(?:Size|Qty|Color|Colour|Price|AWB|Order|Date)\b)|\s(?=\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})/i)[0].trim().slice(0, 40);
+
+    let date = "";
+    const d1 = t.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})\b/);   // 27/12/2026
+    const d2 = t.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);                    // 2026-12-27
+    if (d1) date = d1[3] + "-" + d1[2].padStart(2, "0") + "-" + d1[1].padStart(2, "0");
+    else if (d2) date = d2[1] + "-" + d2[2] + "-" + d2[3];
+
+    return { courier, sku, date };
+  }
+
+  // Sorts `pages` by the chosen key. Labels with no value go to the end.
+  // "original" puts them back in upload order.
+  function applySort() {
+    const key = settings.sortBy || "original";
+    const field = { courier: "courier", product: "sku", date: "date", file: "fileName" }[key.split("-")[0]];
+    if (!field) { pages.sort((a, b) => a.id - b.id); return; }
+    const dir = key === "date-new" ? -1 : 1;
+    const valueOf = (p) => (field === "fileName" ? p.fileName : p.info[field]) || "";
+    pages.sort((a, b) => {
+      const va = valueOf(a), vb = valueOf(b);
+      if (!va !== !vb) return va ? -1 : 1;
+      const c = String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: "base" });
+      return c ? c * dir : a.id - b.id;
+    });
   }
 
   // ---------- trimming blank space ----------
@@ -915,6 +980,12 @@
       name.textContent = (i + 1) + ". " + p.fileName;
       name.title = p.fileName;
 
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const info = p.info || {};
+      meta.textContent = [info.courier, info.sku, info.date].filter(Boolean).join(" · ") || "No text to sort by";
+      meta.title = meta.textContent;
+
       const tools = document.createElement("div");
       tools.className = "tools";
       const up = document.createElement("button");
@@ -938,7 +1009,7 @@
       del.onclick = () => { p.skip = true; renderAll(); };
       tools.append(up, down, turn, del);
 
-      card.append(box, name, tools);
+      card.append(box, name, meta, tools);
       grid.appendChild(card);
     });
 
@@ -976,7 +1047,8 @@
         const canvases = await readFile(f, (p, total) =>
           setStatus(`Reading ${f.name}: page ${p} of ${total}…`));
         for (const c of canvases) {
-          pages.push({ id: nextId++, fileName: f.name, canvas: c, cropped: null, rotated: null, rot: null, skip: false });
+          pages.push({ id: nextId++, fileName: f.name, canvas: c, cropped: null, rotated: null, rot: null, skip: false,
+            info: extractInfo(c.labelText) });
         }
         await tick();
       }
@@ -987,6 +1059,7 @@
       setStatus("Something went wrong: " + (err.message || err), "err");
     } finally {
       trimAll();
+      applySort();
       busy = false;
       showBar(false);
       renderAll();
@@ -1026,6 +1099,7 @@
   [directionEl, layoutEl, startEl, marginEl, gapEl, perPageEl].forEach((el) =>
     el.addEventListener("change", () => { readSettingsFromUI(); renderAll(); }));
   fileNameEl.addEventListener("change", () => readSettingsFromUI());
+  sortByEl.addEventListener("change", () => { readSettingsFromUI(); applySort(); renderAll(); });
   document.querySelectorAll('input[name=orientation]').forEach((r) =>
     r.addEventListener("change", () => { readSettingsFromUI(); renderAll(); }));
   guidesEl.addEventListener("change", () => { readSettingsFromUI(); renderAll(); });
