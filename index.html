@@ -473,7 +473,7 @@
   const THEME_KEY = "labelSheetMaker.theme";
   const DEFAULTS = {
     orientation: "portrait", direction: "auto", layout: "auto", start: 1, perPage: 6,
-    margin: 8, gap: 4, pad: 6, trim: 5, guides: true, fileName: "", sortBy: "original"
+    margin: 8, gap: 4, pad: 6, trim: 5, guides: true, fileName: "", sortBy: "courier"
   };
   let PER_PAGE = 6;   // labels per A4 page: 6 or 4
 
@@ -529,6 +529,7 @@
   try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { saved = {}; }
   // Old saved defaults (e.g. "meesho-labels" or "M23-11") are not custom names: use the automatic name
   if (/^(meesho-labels|M\d{1,2}-\d{1,2})$/.test(saved.fileName || "")) saved.fileName = "";
+  if (saved.sortBy === "original") delete saved.sortBy;   // sort by courier is now the default
   const settings = Object.assign({}, DEFAULTS, saved);
 
   function clampInt(v, min, max, fallback) {
@@ -676,7 +677,7 @@
   // Sorts `pages` by the chosen key. Labels with no value go to the end.
   // "original" puts them back in upload order.
   function applySort() {
-    const key = settings.sortBy || "original";
+    const key = settings.sortBy || "courier";
     const field = { courier: "courier", product: "sku", date: "date", file: "fileName" }[key.split("-")[0]];
     if (!field) { pages.sort((a, b) => a.id - b.id); return; }
     const dir = key === "date-new" ? -1 : 1;
